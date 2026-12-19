@@ -2,6 +2,7 @@ substitutions:
   name: marstek-m1    ## change name to marstek-m2 or marstek-m3 for more batterys
   friendly_name: Marstek m1    ## change name to Marstek m2 or Marstek m3 for more batterys
 
+## Version 1.13 - added cycle counter, monthly round trip efficiency and BT status 'Disabled'; removed deprecated skip_updates and register_count; split polling over fast/medium/slow controllers; modbus timing as Atom S3 version
 ## Version 1.12 - lilygo marstek v3 - Added cell balancing register
 #
 # not working:
@@ -121,14 +122,26 @@ uart:
 modbus:
   - uart_id: mod_bus
     id: modbus1
-    send_wait_time: 30ms
+    send_wait_time: 200ms
+    turnaround_time: 20ms
 
+## Three controllers on the same battery (address 0x1) replace the old skip_updates:
+## fast = live values and controls, medium = cell voltages and status, slow = versions, temps, limits
 modbus_controller:
   - id: mt
     address: 0x1
     modbus_id: modbus1
-    command_throttle: 30ms
-    update_interval: 5s
+    update_interval: 2s
+
+  - id: mt_medium
+    address: 0x1
+    modbus_id: modbus1
+    update_interval: 30s
+
+  - id: mt_slow
+    address: 0x1
+    modbus_id: modbus1
+    update_interval: 300s
 
 debug:
   update_interval: 10s
@@ -166,12 +179,10 @@ text_sensor:
     id: device_name
     icon: mdi:rename-outline
     platform: modbus_controller
-    modbus_controller_id: mt
+    modbus_controller_id: mt_slow
     register_type: holding
     address: 31000
-    register_count: 10
     response_size: 20
-    skip_updates: 60 # 5 minutes
     entity_category: diagnostic
     web_server:
       sorting_group_id: Diagnostic
@@ -275,12 +286,11 @@ text_sensor:
     id: wifi_status
     icon: mdi:wifi-alert
     platform: modbus_controller
-    modbus_controller_id: mt
+    modbus_controller_id: mt_medium
     register_type: holding
     address: 30300
     raw_encode: NONE
     entity_category: diagnostic
-    skip_updates: 20
     lambda: |-
       uint16_t int_mode = (data[item->offset] << 8) + data[item->offset+1];
       ESP_LOGD("main","Parsed operation mode int : %d", int_mode);
@@ -298,12 +308,11 @@ text_sensor:
     id: bt_status
     icon: mdi:home-heart
     platform: modbus_controller
-    modbus_controller_id: mt
+    modbus_controller_id: mt_medium
     register_type: holding
     address: 30301
     raw_encode: NONE
     entity_category: diagnostic
-    skip_updates: 20
     lambda: |-
       uint16_t int_mode = (data[item->offset] << 8) + data[item->offset+1];
       ESP_LOGD("main","Parsed operation mode int : %d", int_mode);
@@ -313,6 +322,7 @@ text_sensor:
         case 1:  mode_str = "Active after boot"; break;    
         case 2:  mode_str = "Connected"; break; 
         case 3:  mode_str = "Active"; break;                                                           
+        case 4:  mode_str = "Disabled"; break;
       }
       return mode_str;
     web_server:
@@ -323,12 +333,11 @@ text_sensor:
     id: cloud_status
     icon: mdi:home-heart
     platform: modbus_controller
-    modbus_controller_id: mt
+    modbus_controller_id: mt_medium
     register_type: holding
     address: 30302
     raw_encode: NONE
     entity_category: diagnostic
-    skip_updates: 20
     lambda: |-
       uint16_t int_mode = (data[item->offset] << 8) + data[item->offset+1];
       ESP_LOGD("main","Parsed operation mode int : %d", int_mode);
@@ -449,12 +458,11 @@ sensor:
   - id: ems_version # No name, since it's internal
     icon: mdi:factory
     platform: modbus_controller
-    modbus_controller_id: mt
+    modbus_controller_id: mt_slow
     register_type: holding
     address: 30200
     value_type: U_WORD
     accuracy_decimals: 0
-    skip_updates: 60 # 5 minutes
     internal: true
     on_value:
       then:
@@ -467,12 +475,11 @@ sensor:
   - id: vns_version # No name, since it's internal
     icon: mdi:factory
     platform: modbus_controller
-    modbus_controller_id: mt
+    modbus_controller_id: mt_slow
     register_type: holding
     address: 30202
     value_type: U_WORD
     accuracy_decimals: 0
-    skip_updates: 60 # 5 minutes
     internal: true
     on_value:
       then:
@@ -485,12 +492,11 @@ sensor:
   - id: bms_version # No name, since it's internal
     icon: mdi:factory
     platform: modbus_controller
-    modbus_controller_id: mt
+    modbus_controller_id: mt_slow
     register_type: holding
     address: 30204 #31102
     value_type: U_WORD
     accuracy_decimals: 0
-    skip_updates: 60 # 5 minutes
     internal: true
     on_value:
       then:
@@ -504,7 +510,7 @@ sensor:
     id: battery_voltage
     icon: mdi:sine-wave
     platform: modbus_controller
-    modbus_controller_id: mt
+    modbus_controller_id: mt_slow
     register_type: holding
     address: 30100 #32100 in V12
     value_type: U_WORD
@@ -514,7 +520,6 @@ sensor:
     state_class: measurement
     filters:
       - multiply: 0.01
-    skip_updates: 60 # 5 minutes
     web_server:
       sorting_group_id: Info
       sorting_weight: 16
@@ -523,7 +528,7 @@ sensor:
     icon: mdi:current-dc
     id: battery_current
     platform: modbus_controller
-    modbus_controller_id: mt
+    modbus_controller_id: mt_slow
     register_type: holding
     address: 30101 #32101 in V12
     value_type: S_WORD
@@ -533,7 +538,6 @@ sensor:
     state_class: measurement
     filters:
       - multiply: 0.1
-    skip_updates: 60 # 10 seconds
     web_server:
       sorting_group_id: Info
       sorting_weight: 15
@@ -550,7 +554,6 @@ sensor:
     device_class: power
     state_class: measurement
     accuracy_decimals: 0
-    skip_updates: 0
     web_server:
       sorting_group_id: Info
       sorting_weight: 14
@@ -590,7 +593,7 @@ sensor:
     id: battery_total_energy
     icon: mdi:battery-charging-100
     platform: modbus_controller
-    modbus_controller_id: mt
+    modbus_controller_id: mt_slow
     register_type: holding
     address: 32105 
     value_type: U_WORD
@@ -600,7 +603,6 @@ sensor:
     accuracy_decimals: 2
     filters:
       - multiply: 0.001 
-    skip_updates: 60 # 5 minutes
     web_server:
       sorting_group_id: Info
       sorting_weight: 8
@@ -637,7 +639,6 @@ sensor:
     device_class: power
     state_class: measurement
     accuracy_decimals: 0
-    skip_updates: 1 # 10 seconds
     web_server:
       sorting_group_id: Info
       sorting_weight: 1
@@ -675,7 +676,6 @@ sensor:
     accuracy_decimals: 1
     filters:
       - multiply: 0.1
-    skip_updates: 2 # 10 seconds 
     web_server:
       sorting_group_id: Info
       sorting_weight: 3
@@ -694,7 +694,6 @@ sensor:
     accuracy_decimals: 1
     filters:
       - multiply: 0.1
-    skip_updates: 2 # 10 seconds 
     web_server:
       sorting_group_id: Info
       sorting_weight: 4
@@ -753,7 +752,7 @@ sensor:
     id: max_cell_voltage
     icon: mdi:sine-wave
     platform: modbus_controller
-    modbus_controller_id: mt
+    modbus_controller_id: mt_medium
     register_type: holding
     address: 37007
     value_type: U_WORD
@@ -763,7 +762,6 @@ sensor:
     state_class: measurement
     filters:
       - multiply: 0.001
-    skip_updates: 10
     web_server:
       sorting_group_id: Info
       sorting_weight: 24
@@ -772,7 +770,7 @@ sensor:
     id: min_cell_voltage
     icon: mdi:sine-wave
     platform: modbus_controller
-    modbus_controller_id: mt
+    modbus_controller_id: mt_medium
     register_type: holding
     address: 37008
     value_type: U_WORD
@@ -782,7 +780,6 @@ sensor:
     state_class: measurement
     filters:
       - multiply: 0.001
-    skip_updates: 10
     web_server:
       sorting_group_id: Info
       sorting_weight: 25
@@ -808,7 +805,7 @@ sensor:
     id: cell_1_voltage
     icon: mdi:sine-wave
     platform: modbus_controller
-    modbus_controller_id: mt
+    modbus_controller_id: mt_medium
     register_type: holding
     address: 34018
     value_type: U_WORD
@@ -818,7 +815,6 @@ sensor:
     state_class: measurement
     filters:
       - multiply: 0.001
-    skip_updates: 10
     web_server:
       sorting_group_id: Info
       sorting_weight: 27
@@ -827,7 +823,7 @@ sensor:
     id: cell_2_voltage
     icon: mdi:sine-wave
     platform: modbus_controller
-    modbus_controller_id: mt
+    modbus_controller_id: mt_medium
     register_type: holding
     address: 34019
     value_type: U_WORD
@@ -837,7 +833,6 @@ sensor:
     state_class: measurement
     filters:
       - multiply: 0.001
-    skip_updates: 10
     web_server:
       sorting_group_id: Info
       sorting_weight: 28
@@ -846,7 +841,7 @@ sensor:
     id: cell_3_voltage
     icon: mdi:sine-wave
     platform: modbus_controller
-    modbus_controller_id: mt
+    modbus_controller_id: mt_medium
     register_type: holding
     address: 34020
     value_type: U_WORD
@@ -856,7 +851,6 @@ sensor:
     state_class: measurement
     filters:
       - multiply: 0.001
-    skip_updates: 10
     web_server:
       sorting_group_id: Info
       sorting_weight: 29
@@ -865,7 +859,7 @@ sensor:
     id: cell_4_voltage
     icon: mdi:sine-wave
     platform: modbus_controller
-    modbus_controller_id: mt
+    modbus_controller_id: mt_medium
     register_type: holding
     address: 34021
     value_type: U_WORD
@@ -875,7 +869,6 @@ sensor:
     state_class: measurement
     filters:
       - multiply: 0.001
-    skip_updates: 10
     web_server:
       sorting_group_id: Info
       sorting_weight: 30
@@ -884,7 +877,7 @@ sensor:
     id: cell_5_voltage
     icon: mdi:sine-wave
     platform: modbus_controller
-    modbus_controller_id: mt
+    modbus_controller_id: mt_medium
     register_type: holding
     address: 34022
     value_type: U_WORD
@@ -894,7 +887,6 @@ sensor:
     state_class: measurement
     filters:
       - multiply: 0.001
-    skip_updates: 10
     web_server:
       sorting_group_id: Info
       sorting_weight: 31
@@ -903,7 +895,7 @@ sensor:
     id: cell_6_voltage
     icon: mdi:sine-wave
     platform: modbus_controller
-    modbus_controller_id: mt
+    modbus_controller_id: mt_medium
     register_type: holding
     address: 34023
     value_type: U_WORD
@@ -913,7 +905,6 @@ sensor:
     state_class: measurement
     filters:
       - multiply: 0.001
-    skip_updates: 10
     web_server:
       sorting_group_id: Info
       sorting_weight: 32
@@ -922,7 +913,7 @@ sensor:
     id: cell_7_voltage
     icon: mdi:sine-wave
     platform: modbus_controller
-    modbus_controller_id: mt
+    modbus_controller_id: mt_medium
     register_type: holding
     address: 34024
     value_type: U_WORD
@@ -932,7 +923,6 @@ sensor:
     state_class: measurement
     filters:
       - multiply: 0.001
-    skip_updates: 10
     web_server:
       sorting_group_id: Info
       sorting_weight: 33
@@ -941,7 +931,7 @@ sensor:
     id: cell_8_voltage
     icon: mdi:sine-wave
     platform: modbus_controller
-    modbus_controller_id: mt
+    modbus_controller_id: mt_medium
     register_type: holding
     address: 34025
     value_type: U_WORD
@@ -951,7 +941,6 @@ sensor:
     state_class: measurement
     filters:
       - multiply: 0.001
-    skip_updates: 10
     web_server:
       sorting_group_id: Info
       sorting_weight: 34
@@ -960,7 +949,7 @@ sensor:
     id: cell_9_voltage
     icon: mdi:sine-wave
     platform: modbus_controller
-    modbus_controller_id: mt
+    modbus_controller_id: mt_medium
     register_type: holding
     address: 34026
     value_type: U_WORD
@@ -970,7 +959,6 @@ sensor:
     state_class: measurement
     filters:
       - multiply: 0.001
-    skip_updates: 10
     web_server:
       sorting_group_id: Info
       sorting_weight: 35
@@ -979,7 +967,7 @@ sensor:
     id: cell_10_voltage
     icon: mdi:sine-wave
     platform: modbus_controller
-    modbus_controller_id: mt
+    modbus_controller_id: mt_medium
     register_type: holding
     address: 34027
     value_type: U_WORD
@@ -989,7 +977,6 @@ sensor:
     state_class: measurement
     filters:
       - multiply: 0.001
-    skip_updates: 10
     web_server:
       sorting_group_id: Info
       sorting_weight: 36
@@ -998,7 +985,7 @@ sensor:
     id: cell_11_voltage
     icon: mdi:sine-wave
     platform: modbus_controller
-    modbus_controller_id: mt
+    modbus_controller_id: mt_medium
     register_type: holding
     address: 34028
     value_type: U_WORD
@@ -1008,7 +995,6 @@ sensor:
     state_class: measurement
     filters:
       - multiply: 0.001
-    skip_updates: 10
     web_server:
       sorting_group_id: Info
       sorting_weight: 37
@@ -1017,7 +1003,7 @@ sensor:
     id: cell_12_voltage
     icon: mdi:sine-wave
     platform: modbus_controller
-    modbus_controller_id: mt
+    modbus_controller_id: mt_medium
     register_type: holding
     address: 34029
     value_type: U_WORD
@@ -1027,7 +1013,6 @@ sensor:
     state_class: measurement
     filters:
       - multiply: 0.001
-    skip_updates: 10
     web_server:
       sorting_group_id: Info
       sorting_weight: 38
@@ -1036,7 +1021,7 @@ sensor:
     id: cell_13_voltage
     icon: mdi:sine-wave
     platform: modbus_controller
-    modbus_controller_id: mt
+    modbus_controller_id: mt_medium
     register_type: holding
     address: 34030
     value_type: U_WORD
@@ -1046,7 +1031,6 @@ sensor:
     state_class: measurement
     filters:
       - multiply: 0.001
-    skip_updates: 10
     web_server:
       sorting_group_id: Info
       sorting_weight: 39
@@ -1055,7 +1039,7 @@ sensor:
     id: cell_14_voltage
     icon: mdi:sine-wave
     platform: modbus_controller
-    modbus_controller_id: mt
+    modbus_controller_id: mt_medium
     register_type: holding
     address: 34031
     value_type: U_WORD
@@ -1065,7 +1049,6 @@ sensor:
     state_class: measurement
     filters:
       - multiply: 0.001
-    skip_updates: 10
     web_server:
       sorting_group_id: Info
       sorting_weight: 40
@@ -1074,7 +1057,7 @@ sensor:
     id: cell_15_voltage
     icon: mdi:sine-wave
     platform: modbus_controller
-    modbus_controller_id: mt
+    modbus_controller_id: mt_medium
     register_type: holding
     address: 34032
     value_type: U_WORD
@@ -1084,7 +1067,6 @@ sensor:
     state_class: measurement
     filters:
       - multiply: 0.001
-    skip_updates: 10
     web_server:
       sorting_group_id: Info
       sorting_weight: 41
@@ -1094,7 +1076,7 @@ sensor:
     id: cell_16_voltage
     icon: mdi:sine-wave
     platform: modbus_controller
-    modbus_controller_id: mt
+    modbus_controller_id: mt_medium
     register_type: holding
     address: 34033
     value_type: U_WORD
@@ -1104,7 +1086,6 @@ sensor:
     state_class: measurement
     filters:
       - multiply: 0.001
-    skip_updates: 10
     web_server:
       sorting_group_id: Info
       sorting_weight: 42
@@ -1123,7 +1104,6 @@ sensor:
     accuracy_decimals: 2
     filters:
       - multiply: 0.01
-    register_count: 2
     web_server:
       sorting_group_id: Info
       sorting_weight: 12
@@ -1142,7 +1122,6 @@ sensor:
     accuracy_decimals: 2
     filters:
       - multiply: 0.01
-    register_count: 2
     web_server:
       sorting_group_id: Info
       sorting_weight: 13
@@ -1173,6 +1152,21 @@ sensor:
       sorting_group_id: Info
       sorting_weight: 14
 
+  - name: "Cycle Counter"
+    id: cycle_counter
+    icon: mdi:chart-bar
+    platform: modbus_controller
+    modbus_controller_id: mt
+    register_type: holding
+    address: 34003
+    value_type: U_WORD
+    accuracy_decimals: 0
+    state_class: measurement
+    unit_of_measurement: ""
+    web_server:
+      sorting_group_id: Info
+      sorting_weight: 15
+
   - name: "Daily Charging Energy"
     id: daily_charging_energy
     icon: mdi:chart-bar
@@ -1187,7 +1181,6 @@ sensor:
     accuracy_decimals: 2
     filters:
       - multiply: 0.01
-    register_count: 2
     web_server:
       sorting_group_id: Info
       sorting_weight: 9
@@ -1206,7 +1199,6 @@ sensor:
     accuracy_decimals: 2
     filters:
       - multiply: 0.01
-    register_count: 2
     web_server:
       sorting_group_id: Info
       sorting_weight: 10
@@ -1216,7 +1208,7 @@ sensor:
     id: monthly_charging_energy
     icon: mdi:chart-bar
     platform: modbus_controller
-    modbus_controller_id: mt
+    modbus_controller_id: mt_slow
     register_type: holding
     address: 33008
     value_type: U_DWORD
@@ -1226,8 +1218,6 @@ sensor:
     accuracy_decimals: 2
     filters:
       - multiply: 0.01
-    register_count: 2
-    skip_updates: 60 # 5 minutes
     web_server:
       sorting_group_id: Info
       sorting_weight: 11
@@ -1237,7 +1227,7 @@ sensor:
     id: monthly_discharging_energy
     icon: mdi:chart-bar
     platform: modbus_controller
-    modbus_controller_id: mt
+    modbus_controller_id: mt_slow
     register_type: holding
     address: 33010
     value_type: U_DWORD
@@ -1247,17 +1237,41 @@ sensor:
     accuracy_decimals: 2
     filters:
       - multiply: 0.01
-    register_count: 2
-    skip_updates: 60 # 5 minutes
     web_server:
       sorting_group_id: Info
       sorting_weight: 12
+
+  - name: "Monthly Round Trip Efficiency"
+    id: monthly_round_trip_efficiency
+    icon: mdi:percent
+    platform: template
+    unit_of_measurement: "%"
+    accuracy_decimals: 1
+    state_class: measurement
+    lambda: |-
+      if (!id(monthly_charging_energy).has_state() ||
+          !id(monthly_discharging_energy).has_state()) {
+        return NAN;
+      }
+      float total_charge = id(monthly_charging_energy).state;       // kWh in
+      float total_discharge = id(monthly_discharging_energy).state; // kWh out
+      if (total_charge <= 0.0f) {
+        return NAN;  // avoid divide-by-zero until we have data
+      }
+      float eff = (total_discharge / total_charge) * 100.0f;
+      // Optional: clamp to a sane range to avoid noise
+      if (eff < 0.0f) eff = 0.0f;
+      if (eff > 110.0f) eff = 110.0f;
+      return eff;
+    web_server:
+      sorting_group_id: Info
+      sorting_weight: 13
 
   - name: "Internal Temperature"
     id: internal_mt_temperature
     icon: mdi:thermometer
     platform: modbus_controller
-    modbus_controller_id: mt
+    modbus_controller_id: mt_slow
     register_type: holding
     address: 35000
     value_type: S_WORD
@@ -1267,7 +1281,6 @@ sensor:
     accuracy_decimals: 1
     filters:
       - multiply: 0.1
-    skip_updates: 60 # 5 minutes
     web_server:
       sorting_group_id: Info
       sorting_weight: 19
@@ -1276,7 +1289,7 @@ sensor:
     id: internal_mos1_temperature
     icon: mdi:thermometer
     platform: modbus_controller
-    modbus_controller_id: mt
+    modbus_controller_id: mt_slow
     register_type: holding
     address: 35001
     value_type: S_WORD
@@ -1286,7 +1299,6 @@ sensor:
     accuracy_decimals: 1
     filters:
       - multiply: 0.1
-    skip_updates: 60 # 5 minutes
     web_server:
       sorting_group_id: Info
       sorting_weight: 20
@@ -1295,7 +1307,7 @@ sensor:
     id: internal_mos2_temperature
     icon: mdi:thermometer
     platform: modbus_controller
-    modbus_controller_id: mt
+    modbus_controller_id: mt_slow
     register_type: holding
     address: 35002
     value_type: S_WORD
@@ -1303,7 +1315,6 @@ sensor:
     device_class: temperature
     state_class: measurement
     accuracy_decimals: 1
-    skip_updates: 60 # 5 minutes
     filters:
       - multiply: 0.1
     web_server:
@@ -1314,7 +1325,7 @@ sensor:
     id: max_cell_temperature
     icon: mdi:thermometer
     platform: modbus_controller
-    modbus_controller_id: mt
+    modbus_controller_id: mt_slow
     register_type: holding
     address: 35010
     value_type: S_WORD
@@ -1322,7 +1333,6 @@ sensor:
     device_class: temperature
     state_class: measurement
     accuracy_decimals: 1
-    skip_updates: 60 # 5 minutes
     filters:
       - multiply: 0.1
     web_server:
@@ -1351,7 +1361,7 @@ sensor:
     id: battery_charge_voltage_limit
     icon: mdi:sine-wave
     platform: modbus_controller
-    modbus_controller_id: mt
+    modbus_controller_id: mt_slow
     register_type: holding
     address: 35110
     value_type: U_WORD
@@ -1359,7 +1369,6 @@ sensor:
     device_class: voltage
     state_class: measurement
     accuracy_decimals: 0
-    skip_updates: 60 # 5 minutes
     filters:
       - multiply: 0.01
     web_server:
@@ -1371,7 +1380,7 @@ sensor:
     id: battery_charge_current_limit
     icon: mdi:current-dc
     platform: modbus_controller
-    modbus_controller_id: mt
+    modbus_controller_id: mt_slow
     register_type: holding
     address: 35111
     value_type: S_WORD
@@ -1379,7 +1388,6 @@ sensor:
     device_class: current
     state_class: measurement
     accuracy_decimals: 0
-    skip_updates: 60 # 5 minutes
     filters:
       - multiply: 0.01
     web_server:
@@ -1391,7 +1399,7 @@ sensor:
     id: battery_discharge_current_limit
     icon: mdi:current-dc
     platform: modbus_controller
-    modbus_controller_id: mt
+    modbus_controller_id: mt_slow
     register_type: holding
     address: 35112
     value_type: S_WORD
@@ -1399,7 +1407,6 @@ sensor:
     device_class: current
     state_class: measurement
     accuracy_decimals: 0
-    skip_updates: 60 # 5 minutes
     filters:
       - multiply: 0.01
     web_server:
@@ -1471,7 +1478,6 @@ select:
     optionsmap:
       "enable": 21930
       "disable": 21947
-    skip_updates: 2 # 10 seconds
     web_server:
       sorting_group_id: Control
       sorting_weight: 1
@@ -1487,7 +1493,6 @@ select:
       "manual": 0
       "anti-feed": 1
       "ai": 2
-    skip_updates: 2 # 10 seconds
     web_server:
       sorting_group_id: Control
       sorting_weight: 2
@@ -1502,7 +1507,6 @@ select:
     optionsmap:
       "enable": 0
       "disable": 1
-    skip_updates: 2 # 10 seconds
     web_server:
       sorting_group_id: Control
       sorting_weight: 3 
@@ -1553,7 +1557,6 @@ number:
     min_value: 0
     max_value: 2500
     step: 1
-    skip_updates: 2 # 10 seconds
     web_server:
       sorting_group_id: Control
       sorting_weight: 5
@@ -1571,7 +1574,6 @@ number:
     min_value: 0
     max_value: 2500
     step: 1
-    skip_updates: 2 # 10 seconds
     web_server:
       sorting_group_id: Control
       sorting_weight: 6
@@ -1625,7 +1627,6 @@ number:
     min_value: 0
     max_value: 2500
     step: 1
-    skip_updates: 2 # 10 seconds
     web_server:
       sorting_group_id: Control
       sorting_weight: 7
@@ -1643,7 +1644,6 @@ number:
     min_value: 0
     max_value: 2500
     step: 1
-    skip_updates: 2 # 10 seconds
     web_server:
       sorting_group_id: Control
       sorting_weight: 8
